@@ -45,25 +45,82 @@ export const ADMOB = Object.freeze({
   testInterstitial: 'ca-app-pub-3940256099942544/1033173712'
 });
 
-// When an interstitial may show. Only ever between levels (the player pressed Next or Home on the result screen),
-// never in the first levels, at most every `every` finished levels, with a gap since the last interstitial and since
-// the last rewarded ad (someone who just chose to watch an ad is not shown another one).
-export const INTERSTITIAL_RULES = Object.freeze({ fromLevel: 8, every: 3, gapMs: 150000, afterRewardedMs: 90000 });
+// ---- Interstitial pacing -------------------------------------------------------------------------------------------
+// Not tied to level numbers. An interstitial is EARNED by minutes of actual play and only spent at a happy, natural break
+// (the player won and pressed Next/Home). Struggling players, new players, players who just chose a rewarded ad, and the
+// first minutes of a session never see one. Persisted across launches (lifetime play, sessions, last ad time).
+//   credit += playMinutes / (baseMinutes x mood)      mood: recent win rate (good 1.0, mixed 1.5, rough 2.5)
+//   show when credit >= 1 and every guard passes; then credit = 0.
+export const PACING = Object.freeze({
+  baseMinutes: 4,            // a happy player sees at most ~1 interstitial per 4 minutes of real play
+  minGapMs: 180000,          // never two within 3 minutes (wall clock)
+  newPlayerMinutes: 20,      // no interstitials until 20 minutes of total play ...
+  newPlayerSessions: 2,      // ... and a second visit
+  sessionGraceMinutes: 3,    // none in the first 3 minutes of play in a session
+  sessionGapMs: 600000,      // away 10+ minutes = a new session
+  resumeGraceMs: 60000,      // none within a minute of coming back to the app
+  afterRewardedMs: 300000,   // watching a rewarded ad buys 5 ad-free minutes
+  perSession: 4, perHour: 5, // hard caps
+  recent: 6,                 // results remembered for the mood
+  levelCapMs: 480000         // one level counts at most 8 minutes of play (idle phone on a level)
+});
+const KEY = 'dm.adpace.v1';
+const memStore = () => { const m = {}; return { get: (k) => m[k] ?? null, set: (k, v) => { m[k] = v; } }; };
+const lsStore = () => { try { const ls = globalThis.localStorage; if (!ls) return memStore(); return { get: (k) => { try { return ls.getItem(k); } catch { return null; } }, set: (k, v) => { try { ls.setItem(k, v); } catch { /* full / blocked */ } } }; } catch { return memStore(); } };
 
-export function createAdPolicy(rules = INTERSTITIAL_RULES) {
-  let ends = 0, lastInter = -Infinity, lastRewarded = -Infinity;
+export function createAdPolicy({ rules = PACING, store = lsStore(), now = () => Date.now() } = {}) {
+  const R = rules;
+  let st = { playMs: 0, sessions: 0, lastSeen: 0, lastInter: 0, credit: 0, results: [], shownAt: [] };
+  try { const raw = store.get(KEY); if (raw) st = { ...st, ...JSON.parse(raw) }; } catch { /* corrupt: start fresh */ }
+  let sessionPlayMs = 0, sessionShown = 0, levelStartAt = 0, lastWin = false, rescued = false, lastRewarded = -Infinity, resumedAt = -Infinity;
+  const save = () => store.set(KEY, JSON.stringify(st));
+  const touch = (t) => { if (!st.lastSeen || t - st.lastSeen > R.sessionGapMs) { st.sessions++; sessionPlayMs = 0; sessionShown = 0; } st.lastSeen = t; };
+  touch(now()); save();
+  const winRate = () => (st.results.length ? st.results.filter(Boolean).length / st.results.length : 1);
+  const mood = () => {
+    const r = st.results, losing = r.length >= 2 && !r.at(-1) && !r.at(-2);
+    if (losing) return Infinity;                      // two losses in a row: no interstitials until a win
+    const w = winRate(); return w >= 0.75 ? 1 : w >= 0.5 ? 1.5 : 2.5;
+  };
   return {
-    levelEnded() { ends++; },
-    rewardedShown(now) { lastRewarded = now; },
-    interstitialShown(now) { lastInter = now; ends = 0; },
-    allowInterstitial(level, now) {
-      return level >= rules.fromLevel && ends >= rules.every && now - lastInter >= rules.gapMs && now - lastRewarded >= rules.afterRewardedMs;
-    }
+    state: () => ({ ...st, sessionPlayMs, sessionShown, mood: mood() }),
+    onEvent(event, payload = {}, t = now()) {
+      touch(t);
+      if (event === AD_EVENTS.levelStart) { levelStartAt = t; rescued = false; }
+      else if (event === AD_EVENTS.levelComplete || event === AD_EVENTS.levelFailed) {
+        const won = event === AD_EVENTS.levelComplete;
+        const played = levelStartAt ? Math.min(R.levelCapMs, Math.max(0, t - levelStartAt)) : 0;
+        levelStartAt = 0; st.playMs += played; sessionPlayMs += played; lastWin = won;
+        st.results = [...st.results, won].slice(-R.recent);
+        const m = mood(); if (Number.isFinite(m)) st.credit += played / 60000 / (R.baseMinutes * m);
+      } else if (event === AD_EVENTS.nearMiss) rescued = true;                 // offered extra moves: a tense moment
+      else if (event === AD_EVENTS.rewardedCompleted) lastRewarded = t;
+      save();
+    },
+    resumed(t = now()) { resumedAt = t; touch(t); save(); },
+    rewardedShown(t = now()) { lastRewarded = t; },
+    interstitialShown(t = now()) { st.lastInter = t; st.credit = 0; sessionShown++; st.shownAt = [...st.shownAt.filter((x) => t - x < 3600000), t]; save(); },
+    // Why not (for tests and debugging): '' means allowed.
+    blockReason(t = now()) {
+      if (!lastWin) return 'not after a win';
+      if (rescued) return 'level needed rescuing';
+      if (st.playMs < R.newPlayerMinutes * 60000 || st.sessions < R.newPlayerSessions) return 'new player';
+      if (sessionPlayMs < R.sessionGraceMinutes * 60000) return 'session warm-up';
+      if (t - resumedAt < R.resumeGraceMs) return 'just came back';
+      if (t - lastRewarded < R.afterRewardedMs) return 'watched a rewarded ad';
+      if (!Number.isFinite(mood())) return 'losing streak';
+      if (t - st.lastInter < R.minGapMs) return 'too soon';
+      if (sessionShown >= R.perSession) return 'session cap';
+      if (st.shownAt.filter((x) => t - x < 3600000).length >= R.perHour) return 'hourly cap';
+      if (st.credit < 1) return 'not enough play';
+      return '';
+    },
+    allowInterstitial(_level, t = now()) { return this.blockReason(t) === ''; }
   };
 }
 
 // Wrap the AdMob plugin (or a fake in tests). Never throws: a failed load or show is "no ad" (rewarded: not completed).
-export function wrapAdMob(plugin, { live = false, now = () => Date.now(), policy = createAdPolicy(), log = false } = {}) {
+export function wrapAdMob(plugin, { live = false, now = () => Date.now(), policy = createAdPolicy({ now }), log = false } = {}) {
   const sent = [];
   const ids = { rewarded: live ? ADMOB.rewarded : ADMOB.testRewarded, interstitial: live ? ADMOB.interstitial : ADMOB.testInterstitial };
   const opts = (adId) => ({ adId, isTesting: !live });
@@ -85,9 +142,11 @@ export function wrapAdMob(plugin, { live = false, now = () => Date.now(), policy
     report(event, payload = {}) {
       sent.push({ event, payload });
       if (log) console.debug('[ads]', event, payload);
-      if (event === AD_EVENTS.levelComplete || event === AD_EVENTS.levelFailed) { policy.levelEnded(); preloadInterstitial(); }
+      policy.onEvent(event, payload, now());
+      if (event === AD_EVENTS.levelComplete || event === AD_EVENTS.levelFailed) preloadInterstitial();
     },
-    async requestDecision(kind) { return { kind, show: kind === 'interstitial' ? policy.allowInterstitial(Infinity, now()) : true }; },
+    async requestDecision(kind) { return { kind, show: kind === 'interstitial' ? policy.allowInterstitial(0, now()) : true }; },
+    policy,
     async showRewarded() {
       if (!(await init())) return { completed: false };
       let rewarded = false;
@@ -128,6 +187,7 @@ export async function createAdMobPort({ live = false } = {}) {
     const { AdMob } = await import('@capacitor-community/admob');
     const port = wrapAdMob(AdMob, { live });
     port.init();
+    try { document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') port.policy.resumed(); }); } catch { /* no document */ }
     return port;
   } catch {
     return null;

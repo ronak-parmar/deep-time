@@ -277,7 +277,7 @@ export function renderIsland(layout, isl, state, dpr, textureImg) {
 // ---- the painter -------------------------------------------------------------------------------
 // Sky: pastel, lavender at the top of the world through blue to a warm pink at the bottom.
 const SKY = [[0, '#B9A8E8'], [0.3, '#93B6F0'], [0.65, '#A4CDF3'], [1, '#EBCBE6']];
-const skyAt = (f) => { f = clamp(f, 0, 1); for (let i = 1; i < SKY.length; i++) if (f <= SKY[i][0]) { const a = SKY[i - 1], b = SKY[i]; return mix(a[1], b[1], (f - a[0]) / (b[0] - a[0])); } return SKY.at(-1)[1]; };
+export const skyAt = (f) => { f = clamp(f, 0, 1); for (let i = 1; i < SKY.length; i++) if (f <= SKY[i][0]) { const a = SKY[i - 1], b = SKY[i]; return mix(a[1], b[1], (f - a[0]) / (b[0] - a[0])); } return SKY.at(-1)[1]; };
 const PUFFS = [[0, 0, 26], [-26, 7, 18], [24, 8, 20], [-8, -10, 18], [12, -8, 15], [-44, 12, 12], [42, 13, 12]];
 // painted cloud (art/ui/cloud-1/2.png) when present: about as wide as the puffs (112 units at s = 1), same centre and alpha
 const cloud = (c, x, y, s, a, k = 0) => {
@@ -321,7 +321,7 @@ export function createMap(layout, { state, dpr = 1, reduced = () => false, world
     c.beginPath(); c.arc(R, R, 2.7, 0, Math.PI * 2); c.fillStyle = '#FFF6D2'; c.fill(); return { cv, R };
   })();
   let distant = [];
-  const bobOf = (i, t) => (reduced() ? 0 : Math.sin(t * 0.9 + i * 1.3) * 2.2);
+  const bobOfLive = (i, t) => (reduced() ? 0 : Math.sin(t * 0.9 + i * 1.3) * 2.2), bobOf = bobOfLive;
 
   const buildDistant = () => {
     distant = [];
@@ -364,25 +364,29 @@ export function createMap(layout, { state, dpr = 1, reduced = () => false, world
     list.forEach((cl, k) => { const x = r.x - 100 + ((cl.u * span + (motion ? t * cl.sp : 0)) % span), y = r.y + cl.v * r.h + (motion ? Math.sin(t * 0.4 + k + isl.index) * 2 : 0); cloud(c, x, y, cl.s, cl.a, k + isl.index); });
   };
 
-  function draw(c, scrollUnits, viewW, viewH, t) {
-    const motion = !reduced(), y0 = scrollUnits, y1 = scrollUnits + viewH, H = layout.H;
+  // opts.still: one static paint (no sky, no motion, no bob, picture islands left to the DOM): the world map paints this once into
+  // tiles that scroll with the page, so nothing lags behind a fast swipe. Without it: the old full animated frame.
+  function draw(c, scrollUnits, viewW, viewH, t, opts = {}) {
+    const still = !!opts.still, motion = !still && !reduced(), y0 = scrollUnits, y1 = scrollUnits + viewH, H = layout.H;
+    const bobOf = still ? () => 0 : bobOfLive, back = !opts.layer || opts.layer === 'back', front = !opts.layer || opts.layer === 'front';
     c.save(); c.setTransform(dpr * (viewW / W), 0, 0, dpr * (viewW / W), 0, 0);
     // sky
-    c.fillStyle = lin(c, 0, 0, 0, viewH, [[0, skyAt(y0 / H)], [1, skyAt(y1 / H)]]); c.fillRect(0, 0, W + 2, viewH + 2);
+    if (!still) { c.fillStyle = lin(c, 0, 0, 0, viewH, [[0, skyAt(y0 / H)], [1, skyAt(y1 / H)]]); c.fillRect(0, 0, W + 2, viewH + 2); }
     c.translate(0, -y0);
     // distant misty islands at the top of the world
-    distant.forEach((d) => { const dy = d.y + (motion ? Math.sin(t * 0.35 + d.k * 2) * 3 : 0); if (dy + d.h < y0 || dy > y1) return; c.globalAlpha = 0.42; c.drawImage(d.cv, d.x, dy, d.w, d.h); c.globalAlpha = 1; });
-    if (y0 < layout.topPad) { const g = lin(c, 0, 0, 0, layout.topPad + 40, [[0, 'rgba(232,226,252,.55)'], [1, 'rgba(232,226,252,0)']]); c.fillStyle = g; c.fillRect(0, 0, W, layout.topPad + 40); }
+    if (back) distant.forEach((d) => { const dy = d.y + (motion ? Math.sin(t * 0.35 + d.k * 2) * 3 : 0); if (dy + d.h < y0 || dy > y1) return; c.globalAlpha = 0.42; c.drawImage(d.cv, d.x, dy, d.w, d.h); c.globalAlpha = 1; });
+    if (back && y0 < layout.topPad) { const g = lin(c, 0, 0, 0, layout.topPad + 40, [[0, 'rgba(232,226,252,.55)'], [1, 'rgba(232,226,252,0)']]); c.fillStyle = g; c.fillRect(0, 0, W, layout.topPad + 40); }
     // islands, far (top) to near (bottom): clouds behind, the island, clouds in front
     for (let i = layout.islands.length - 1; i >= 0; i--) {
       const isl = layout.islands[i], r = rectOf(isl);
       if (r.y + r.h + 120 < y0 || r.y - 120 > y1) continue;
       const bob = bobOf(i, t);
-      drawClouds(c, isl, cloudsOf[i].back, t, motion);
+      if (back) drawClouds(c, isl, cloudsOf[i].back, t, motion);
       const img = isl.art ? artImage(isl) : null;
-      if (img) { c.save(); c.translate(0, bob); c.drawImage(img, isl.art.x, isl.art.y, isl.art.w, isl.art.h); c.restore(); }
-      else { const b = bitmapOf(isl); c.save(); c.translate(0, bob); c.drawImage(b.canvas, b.ox, b.oy, b.canvas.width / dpr, b.canvas.height / dpr); c.restore(); }
-      if (islandState(isl, state.level) === 'locked') {   // fog over a locked island
+      if (img && still) { /* the picture is a DOM <img> on the world map */ }
+      else if (img) { if (back) { c.save(); c.translate(0, bob); c.drawImage(img, isl.art.x, isl.art.y, isl.art.w, isl.art.h); c.restore(); } }
+      else if (back) { const b = bitmapOf(isl); c.save(); c.translate(0, bob); c.drawImage(b.canvas, b.ox, b.oy, b.canvas.width / dpr, b.canvas.height / dpr); c.restore(); }
+      if (front && islandState(isl, state.level) === 'locked') {   // fog over a locked island
         const bx = isl.box, mx = (bx.x0 + bx.x1) / 2, my = (bx.y0 + bx.y1) / 2, hw = (bx.x1 - bx.x0) / 2, hh = (bx.y1 - bx.y0) / 2;
         c.save(); c.translate(mx, my + bob); c.scale(hw * 1.35, hh * 1.3); c.fillStyle = rad(c, 0, 0, 0.05, 1, [[0, 'rgba(222,228,246,.4)'], [0.6, 'rgba(210,218,242,.26)'], [1, 'rgba(210,218,242,0)']]);
         c.beginPath(); c.arc(0, 0, 1, 0, Math.PI * 2); c.fill(); c.restore();
@@ -393,11 +397,11 @@ export function createMap(layout, { state, dpr = 1, reduced = () => false, world
         }
         else for (let k = 0; k < 4; k++) { const px = mx + Math.sin(k * 2.3 + (motion ? t * 0.08 : 0) + isl.index) * hw * 0.8, py = bx.y0 + ((k + 0.5) / 4) * hh * 2 + bob; cloud(c, px, py, 0.9, 0.3); }
       }
-      drawClouds(c, isl, cloudsOf[i].front, t, motion);
+      if (front) drawClouds(c, isl, cloudsOf[i].front, t, motion);
     }
     // the trail: glowing dots (or stepping stones), brighter along the road already travelled and the next step, dim beyond
     const stones = !!stoneImg(0) && !!stoneImg(1);
-    for (const d of dots) {
+    if (front) for (const d of dots) {
       if (d.y < y0 - 20 || d.y > y1 + 20) continue;
       const locked = curIdx2 >= 0 && (groundTrail ? d.seg > curIdx2 : d.seg >= curIdx2 + (world ? 0 : 1)), wave = motion ? 0.8 + 0.2 * Math.sin(t * 2.4 - d.at * 0.35) : 1;
       const dy = d.y + bobOf(d.a, t) * (1 - d.u) + bobOf(d.b, t) * d.u;
@@ -411,6 +415,6 @@ export function createMap(layout, { state, dpr = 1, reduced = () => false, world
     c.globalAlpha = 1;
     c.restore();
   }
-  return { draw, ensure, bobOf, invalidate: () => { bitmaps.clear(); greyArt.clear(); }, bitmaps };
+  return { draw, ensure, bobOf, invalidate: () => { bitmaps.clear(); greyArt.clear(); }, bitmaps, rectOf };
 }
 export { PROPS, LOOK };

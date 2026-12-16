@@ -22,7 +22,7 @@ export const CONFIG = {
 
   // --- v1 progression and economy (docs/04 "v1 progression and economy") ---
   economy: { pickaxesPerFirstWin: 1, doubleCoinsMultiplier: 2 },
-  lives: { max: 5, regenMinutes: 25, refillCoins: 100 },
+  lives: { max: 5, regenMinutes: 25, refillCoins: 100, unlimited: { fossil: 30, island: 60, shopMinutes: 30, shopCoins: 150 } },   // unlimited = minutes of free play
   // A fossil has 10 parts at 5 pickaxes each = 50 pickaxes = 50 first wins = 50 levels. The roster (data/roster.js) decides how many
   // fossils each era has, so an era is 50 levels x its fossil count and the number of eras' levels is derived, not configured.
   fossils: { parts: 10, pickaxesPerPart: 5, levelsPerFossil: 50 },

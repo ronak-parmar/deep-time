@@ -72,7 +72,9 @@ jobs:
           M=android/app/src/main/AndroidManifest.xml
           grep -q 'com.google.android.gms.ads.APPLICATION_ID' $M || sed -i 's#</application>#    <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-5244654412310526~2506824278"/>\n    </application>#' $M
           grep -q 'com.google.android.gms.permission.AD_ID' $M || sed -i 's#</manifest>#    <uses-permission android:name="com.google.android.gms.permission.AD_ID"/>\n</manifest>#' $M
-          grep -n 'APPLICATION_ID\|AD_ID' $M
+          # haptics (Settings > Haptics) use navigator.vibrate, which Android ignores without this permission
+          grep -q 'android.permission.VIBRATE' $M || sed -i 's#</manifest>#    <uses-permission android:name="android.permission.VIBRATE"/>\n</manifest>#' $M
+          grep -n 'APPLICATION_ID\|AD_ID\|VIBRATE' $M
           echo "Ads live: $VITE_ADS_LIVE (0 = Google test ads)"
 
       # The Play Games plugin (packages/capacitor-play-games) puts the APP_ID meta-data in the manifest; its value comes from here.

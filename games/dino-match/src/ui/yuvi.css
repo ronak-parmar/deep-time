@@ -66,7 +66,7 @@ body.is-reduced .yuvi__cue { animation: none; }
 @media (prefers-reduced-motion: reduce) { .coach__spot { animation: none; } }
 .coach__block { position: fixed; background: transparent; }
 .coach__dim { position: fixed; inset: 0; background: rgba(8,12,22,.62); pointer-events: none; }
-.coach__btns { position: fixed; right: 10px; top: 10px; display: flex; gap: 6px; z-index: 46; }
+.coach__btns { position: fixed; right: 10px; top: calc(var(--hud-height, 56px) + 8px); display: flex; gap: 6px; z-index: 46; }
 .coach__btn { min-height: 40px; min-width: 0; padding: 0 12px; font-size: 14px; }
 .coach__card { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); width: min(300px, 88vw); box-sizing: border-box; padding: 12px 14px; border-radius: 14px; background: linear-gradient(180deg, #FFF6DF, #F3DFB2); border: 3px solid #6B4423; color: #4A2C10; font: 700 15px/20px Nunito, system-ui, sans-serif; text-align: center; }
 .coach__card small { display: block; margin-top: 4px; color: #9A5A1C; font-weight: 800; font-size: 11px; }

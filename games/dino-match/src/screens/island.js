@@ -77,52 +77,72 @@ export function mountIsland(root, { profile, eraId, onBack, onPlayLevel, origin 
   };
 
   preloadAmbient(era.id);
-  // canvas: the ambient life (painted elements drifting across the screen, behind everything; none = nothing) and the trail
-  // (stepping stones or glowing dots) for the part on screen. The code-drawn props beside the path are gone here (world map only).
-  const ctx = canvas.getContext('2d'), dpr = Math.min(2, window.devicePixelRatio || 1);
+  // The trail (stepping stones, or glowing dots without the art) lives INSIDE the scrolling world, painted once into tall tiles,
+  // so it moves with the coins on the compositor (no lag behind the scroll on phones). Tiles are virtualised like the nodes.
+  // The fixed canvas only carries the ambient life (screen space, light: 4 images, 1x resolution).
+  const ctx = canvas.getContext('2d'), dpr = Math.min(2, window.devicePixelRatio || 1), TILE = 1024;
   const curIdx = path.nodes.findIndex((n) => levelState(profile, n.level) === 'current');
-  const draw = (t) => {
-    const y0 = scroller.scrollTop / s, y1 = y0 + vh / s, motion = !reducedMotion();
-    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); drawAmbientLife(ctx, era.id, vw, vh, t * 1000, !motion);
-    ctx.setTransform(dpr * s, 0, 0, dpr * s, 0, -y0 * dpr * s);
-    const [a, b] = visibleRange(path, y0 - 100, y1 + 100), stones = !!stoneImg(0) && !!stoneImg(1);
-    for (let i = Math.max(1, a); i < Math.min(path.nodes.length, b + 1); i++) {
-      const p = path.nodes[i - 1], q = path.nodes[i], len = Math.hypot(q.x - p.x, q.y - p.y), k = Math.max(2, Math.floor(len / 13)), lit = curIdx < 0 || i <= curIdx;
+  const tiles = new Map();
+  const paintTile = (i, cv) => {
+    const g = cv.getContext('2d'); if (!g) return;
+    const top = i * TILE / s, bot = (i + 1) * TILE / s;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height);
+    g.setTransform(dpr * s, 0, 0, dpr * s, 0, -top * dpr * s);
+    const [a, b] = visibleRange(path, top - 60, bot + 60), stones = !!stoneImg(0) && !!stoneImg(1);
+    for (let k = Math.max(1, a); k < Math.min(path.nodes.length, b + 1); k++) {
+      const p = path.nodes[k - 1], q = path.nodes[k], len = Math.hypot(q.x - p.x, q.y - p.y), lit = curIdx < 0 || k <= curIdx;
       if (stones) {   // painted stepping stones, evenly spaced between the two coins (clear of them), alternating the two stones
         const free = len - 2 * 26, m = Math.max(0, Math.round(free / 14));
-        for (let j = 0; j < m; j++) {
-          const f = (26 + (j + 0.5) * free / m) / len;
-          ctx.globalAlpha = lit ? 1 : 0.55; drawStone(ctx, i * 7 + j, p.x + (q.x - p.x) * f, p.y + (q.y - p.y) * f, 12);
-        }
+        for (let j = 0; j < m; j++) { const f = (26 + (j + 0.5) * free / m) / len; g.globalAlpha = lit ? 1 : 0.55; drawStone(g, k * 7 + j, p.x + (q.x - p.x) * f, p.y + (q.y - p.y) * f, 12); }
         continue;
       }
-      for (let j = 1; j < k; j++) {
-        const f = j / k, x = p.x + (q.x - p.x) * f, y = p.y + (q.y - p.y) * f, wave = motion ? 0.75 + 0.25 * Math.sin(t * 2.4 - (i * k + j) * 0.35) : 1;
-        ctx.globalAlpha = (lit ? 1 : 0.45) * wave;
-        const g = ctx.createRadialGradient(x, y, 0, x, y, 8); g.addColorStop(0, lit ? 'rgba(255,236,150,.85)' : 'rgba(230,230,240,.6)'); g.addColorStop(1, 'rgba(255,214,110,0)');
-        ctx.fillStyle = g; ctx.fillRect(x - 8, y - 8, 16, 16); ctx.fillStyle = lit ? '#FFF6D2' : '#E8E8EE'; ctx.beginPath(); ctx.arc(x, y, 2.6, 0, 6.283); ctx.fill();
+      const n = Math.max(2, Math.floor(len / 13));
+      for (let j = 1; j < n; j++) {
+        const f = j / n, x = p.x + (q.x - p.x) * f, y = p.y + (q.y - p.y) * f;
+        g.globalAlpha = lit ? 1 : 0.45;
+        const gr = g.createRadialGradient(x, y, 0, x, y, 8); gr.addColorStop(0, lit ? 'rgba(255,236,150,.85)' : 'rgba(230,230,240,.6)'); gr.addColorStop(1, 'rgba(255,214,110,0)');
+        g.fillStyle = gr; g.fillRect(x - 8, y - 8, 16, 16); g.fillStyle = lit ? '#FFF6D2' : '#E8E8EE'; g.beginPath(); g.arc(x, y, 2.6, 0, 6.283); g.fill();
       }
     }
-    ctx.globalAlpha = 1;
+    g.globalAlpha = 1;
+  };
+  const syncTiles = () => {
+    const a = Math.max(0, Math.floor(scroller.scrollTop / TILE) - 1), b = Math.min(Math.ceil(path.H * s / TILE), Math.floor((scroller.scrollTop + vh) / TILE) + 2);
+    for (let i = a; i < b; i++) if (!tiles.has(i)) {
+      const hgt = Math.min(TILE, Math.ceil(path.H * s - i * TILE)); if (hgt <= 0) continue;
+      const cv = h('canvas', { class: 'isle__tile', 'aria-hidden': 'true', width: Math.round(vw * dpr), height: Math.round(hgt * dpr), style: `top:${i * TILE}px;height:${hgt}px` });
+      world.prepend(cv); tiles.set(i, cv); paintTile(i, cv);
+    }
+    for (const [i, cv] of tiles) if (i < a - 1 || i > b + 1) { cv.remove(); tiles.delete(i); }
+  };
+  const resetTiles = () => { for (const cv of tiles.values()) cv.remove(); tiles.clear(); syncTiles(); };
+  loadCanvasPieces().then(() => { if (alive) resetTiles(); });
+  let ambientOn = true;
+  const draw = (t) => {
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (!ambientOn) return;
+    drawAmbientLife(ctx, era.id, vw, vh, t * 1000, false);
   };
   const place = () => {
     vw = el.clientWidth || 360; vh = el.clientHeight || 640; s = vw / PW;
-    canvas.width = Math.round(vw * dpr); canvas.height = Math.round(vh * dpr); canvas.style.width = vw + 'px'; canvas.style.height = vh + 'px';
+    canvas.width = vw; canvas.height = vh; canvas.style.width = vw + 'px'; canvas.style.height = vh + 'px';   // ambient: soft art, 1x is plenty
     world.style.height = path.H * s + 'px';
     ms.forEach(({ m, el: e }) => { e.style.left = m.x * s + 'px'; e.style.top = m.y * s + 'px'; });
     for (const [lv, e] of live) { const n = path.nodes[lv - era.start]; e.style.left = n.x * s + 'px'; e.style.top = n.y * s + 'px'; }
     const cur = path.nodes[curIdx]; marker.hidden = !cur; if (cur) { marker.style.left = cur.x * s + 'px'; marker.style.top = cur.y * s + 'px'; }
-    sync();
+    sync(); resetTiles();
   };
+  let alive = true;
   place();
   const cur = path.nodes[curIdx >= 0 ? curIdx : 0];
   scroller.scrollTop = Math.max(0, cur.y * s - vh * 0.6);
-  sync();
-  let raf = 0, alive = true; const t0 = performance.now();
-  scroller.addEventListener('scroll', sync, { passive: true });
-  const frame = (now) => { if (!alive) return; draw((now - t0) / 1000); raf = requestAnimationFrame(frame); };
-  raf = requestAnimationFrame(frame);
+  sync(); syncTiles();
+  let raf = 0; const t0 = performance.now();
+  scroller.addEventListener('scroll', () => { sync(); syncTiles(); }, { passive: true });
+  // ambient at ~30 fps is plenty for slow drifting; nothing at all under reduced motion
+  let lastDraw = 0;
+  const frame = (now) => { if (!alive) return; if (now - lastDraw > 32) { lastDraw = now; draw((now - t0) / 1000); } raf = requestAnimationFrame(frame); };
+  if (reducedMotion()) { ambientOn = false; draw(0); } else raf = requestAnimationFrame(frame);
   addEventListener('resize', place);
   return { el, path, destroy() { stopArt(); alive = false; cancelAnimationFrame(raf); removeEventListener('resize', place); el.remove(); } };
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { AD_EVENTS, ADMOB, INTERSTITIAL_RULES, createAdPolicy, wrapAdMob, createAdPort, createMockAdPort } from '../src/ports/ads.js';
+import { AD_EVENTS, ADMOB, PACING, createAdPolicy, wrapAdMob, createAdPort, createMockAdPort } from '../src/ports/ads.js';
 
 // A fake AdMob plugin: records calls; listeners fire on show.
 function fakePlugin({ rewardOnShow = true, loadFails = false, consent = 'NOT_REQUIRED' } = {}) {
@@ -24,18 +24,57 @@ function fakePlugin({ rewardOnShow = true, loadFails = false, consent = 'NOT_REQ
 }
 const names = (p) => p.calls.map((c) => c[0]);
 
-describe('ads: interstitial policy', () => {
-  it('never before fromLevel, needs `every` level ends, and keeps gaps after interstitials and rewarded ads', () => {
-    const r = INTERSTITIAL_RULES, pol = createAdPolicy();
-    for (let i = 0; i < r.every; i++) pol.levelEnded();
-    expect(pol.allowInterstitial(r.fromLevel - 1, 1e9)).toBe(false);
-    expect(pol.allowInterstitial(r.fromLevel, 1e9)).toBe(true);
-    pol.interstitialShown(1e9);
-    for (let i = 0; i < r.every; i++) pol.levelEnded();
-    expect(pol.allowInterstitial(20, 1e9 + r.gapMs - 1)).toBe(false);
-    expect(pol.allowInterstitial(20, 1e9 + r.gapMs)).toBe(true);
-    pol.rewardedShown(2e9);
-    expect(pol.allowInterstitial(20, 2e9 + r.afterRewardedMs - 1)).toBe(false);
+const MIN = 60000;
+const mem = () => { const m = {}; return { get: (k) => m[k] ?? null, set: (k, v) => { m[k] = v; } }; };
+// play `n` levels of `mins` minutes each, won or lost, starting at t; returns the new time
+const play = (pol, t, n, mins, won = true) => { for (let i = 0; i < n; i++) { pol.onEvent(AD_EVENTS.levelStart, {}, t); t += mins * MIN; pol.onEvent(won ? AD_EVENTS.levelComplete : AD_EVENTS.levelFailed, {}, t); } return t; };
+// a seasoned player: past the new-player gate (20 min, 2nd session), well into the session
+const seasoned = (store = mem()) => { let t = 1e12; let pol = createAdPolicy({ store, now: () => t }); t = play(pol, t, 12, 2); t += 20 * MIN; pol = createAdPolicy({ store, now: () => t }); pol.resumed(t - 2 * MIN); t = play(pol, t, 3, 2); return { pol, t }; };
+
+describe('ads: interstitial pacing (play time and mood, not level numbers)', () => {
+  it('new players never see one', () => {
+    let t = 1e12; const pol = createAdPolicy({ store: mem(), now: () => t });
+    t = play(pol, t, 8, 2);   // 16 minutes, first session
+    expect(pol.blockReason(t)).toBe('new player');
+  });
+  it('a happy, seasoned player earns one after enough play, then must earn the next', () => {
+    let { pol, t } = seasoned();
+    expect(pol.blockReason(t)).toBe('');
+    pol.interstitialShown(t);
+    t = play(pol, t, 1, 2);
+    expect(pol.blockReason(t)).toBe('too soon');
+    t = play(pol, t, 1, 1.5);
+    expect(pol.blockReason(t)).toBe('not enough play');   // 3.5 min of play < 4 min credit
+    t = play(pol, t, 1, 1);
+    expect(pol.blockReason(t)).toBe('');
+  });
+  it('only after a win, never after a rescue or within 5 min of a rewarded ad', () => {
+    let { pol, t } = seasoned();
+    t = play(pol, t, 1, 1, false);
+    expect(pol.blockReason(t)).toBe('not after a win');
+    pol.onEvent(AD_EVENTS.levelStart, {}, t); pol.onEvent(AD_EVENTS.nearMiss, {}, t + MIN); t += 2 * MIN; pol.onEvent(AD_EVENTS.levelComplete, {}, t);
+    expect(pol.blockReason(t)).toBe('level needed rescuing');
+    t = play(pol, t, 1, 1); pol.onEvent(AD_EVENTS.rewardedCompleted, {}, t);
+    expect(pol.blockReason(t + MIN)).toBe('watched a rewarded ad');
+    expect(pol.blockReason(t + 6 * MIN)).toBe('');
+  });
+  it('struggling players get fewer: two losses in a row block them, a rough patch slows credit', () => {
+    let { pol, t } = seasoned();
+    pol.interstitialShown(t);
+    t = play(pol, t, 2, 2, false);
+    expect(pol.state().mood).toBe(Infinity);                    // two losses in a row: blocked, and that play earns nothing
+    t = play(pol, t, 1, 2, true);
+    expect(pol.state().mood).toBe(1.5);                         // 4 of the last 6 won: credit builds 1.5x slower
+    t += PACING.minGapMs;                                       // 6 min of play since the ad, 2 of them blocked -> not enough yet
+    expect(pol.blockReason(t)).toBe('not enough play');
+  });
+  it('caps per session and per hour, and remembers across launches', () => {
+    const store = mem(); let { pol, t } = seasoned(store);
+    for (let i = 0; i < PACING.perSession; i++) { t = play(pol, t, 3, 2); t += PACING.minGapMs; t = play(pol, t, 1, 1); expect(pol.blockReason(t)).not.toBe('session cap'); pol.interstitialShown(t); }
+    t = play(pol, t, 3, 2); t += PACING.minGapMs;
+    expect(['session cap', 'hourly cap']).toContain(pol.blockReason(t));
+    const again = createAdPolicy({ store, now: () => t });
+    expect(again.state().playMs).toBeGreaterThan(30 * MIN);
   });
 });
 
@@ -64,12 +103,13 @@ describe('ads: AdMob adapter', () => {
   it('interstitial: preloaded at level end, shown between levels only when the policy allows', async () => {
     let t = 1e9;
     const p = fakePlugin(), port = wrapAdMob(p, { now: () => t });
-    expect(await port.maybeInterstitial(20)).toBe(false);            // no levels finished yet
-    for (let i = 0; i < INTERSTITIAL_RULES.every; i++) port.report(AD_EVENTS.levelComplete, { level: 20 });
-    expect(await port.maybeInterstitial(3)).toBe(false);             // too early in the game
-    expect(await port.maybeInterstitial(20)).toBe(true);
+    const { pol } = seasoned();
+    const port2 = wrapAdMob(p, { now: () => t, policy: pol });
+    expect(await port.maybeInterstitial(20)).toBe(false);            // fresh player: nothing
+    t = pol.state().lastSeen;
+    expect(await port2.maybeInterstitial(20)).toBe(true);            // earned
     expect(names(p).filter((n) => n === 'showInter')).toHaveLength(1);
-    expect(await port.maybeInterstitial(21)).toBe(false);            // counter reset
+    expect(await port2.maybeInterstitial(21)).toBe(false);           // spent
   });
 });
 

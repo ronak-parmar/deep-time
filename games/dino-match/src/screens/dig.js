@@ -16,6 +16,8 @@ import { themeFor } from '../render/eraTheme.js';
 import { reducedMotion } from '../ui/motion.js';
 import { Panel, KButton, Ribbon } from '../ui/kit.js';
 import { loadSlab, hasSlab } from '../render/slabart.js';
+import { LivesHeart } from '../ui/hearts.js';
+import { hasUnlimited } from '../core/lives.js';
 
 const CW = 328, CH = 170, PAD = 12;
 const ART = { x: PAD + 6, y: PAD + 4, w: CW - PAD * 2 - 12, h: CH - PAD * 2 - 8 };
@@ -45,7 +47,7 @@ export function mountDig(root, { profile, dig, onBack, onComplete, onMuseum, onP
   const wait = h('section', { class: 'dig__wait', id: 'dig-wait', hidden: true, 'aria-live': 'polite' });
   const waitText = h('span', { class: 'body-small' });
   const playBtn = KButton({ id: 'dig-play', onClick: () => onPlay?.() }, `Play level ${level}`);
-  wait.append(h('span', { class: 'dig__wait-hearts', 'aria-hidden': 'true' }, glyph('heart', 18)), waitText, playBtn);
+  wait.append(waitText, playBtn);
 
   // animation state
   let celebrating = null, revealed = 0, animIdx = -1, animStart = 0, animMs = 0, animRes = null, completedAnim = false, glow = 0, busy = false, swing = null, shake = null, vt = 0, lastT = 0, alive = true;
@@ -61,12 +63,14 @@ export function mountDig(root, { profile, dig, onBack, onComplete, onMuseum, onP
   };
 
   const syncRevealed = () => { const f = fossil(); revealed = f ? partsUnearthed(current, f.id) : CONFIG.fossils.parts; };
+  const digHeart = LivesHeart({ size: 30, timer: false });
   const refreshWait = () => {
     const t = now(), p = syncLives(current, t), left = nextLifeIn(p, t), max = CONFIG.lives.max;
-    wait.hidden = p.lives >= max;
-    if (p.lives >= max) return;
+    wait.hidden = p.lives >= max || hasUnlimited(p, t);
+    if (wait.hidden) return;
     playBtn.hidden = p.lives <= 0;
-    waitText.textContent = p.lives <= 0 ? `No lives right now, so dig while you wait. Next life in ${mmss(left ?? 0)}.` : `Lives ${p.lives}/${max}. Next life in ${mmss(left ?? 0)}.`;
+    digHeart.update(p, t);
+    waitText.replaceChildren(digHeart.el, ' ', p.lives <= 0 ? `No lives right now, so dig while you wait. Next life in ${mmss(left ?? 0)}.` : `Next life in ${mmss(left ?? 0)}.`);
   };
   const label = () => {
     const f = fossil(), cost = CONFIG.fossils.pickaxesPerPart, n = current.pickaxes;

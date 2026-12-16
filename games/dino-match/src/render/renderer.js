@@ -24,8 +24,12 @@ import { cue, unlock } from './sound.js';
 import { loadEra, preloadUi, slot, slotsReady, drawSlot } from './art.js';
 import { drawBackdrop, drawHud, hudPainted, drawBoosters, boostersPainted } from './paint.js';
 import { CONFIG } from '../core/config.js';
+import { drawPainted, loadPaintFont } from '../ui/paintfont.js';
 
 const W = 360, H = 640, TEXTS = 8;
+// cascade praise: grows with the chain (painted font, tinted per step)
+const PRAISE = [['Nice!', 'green'], ['Sweet!', 'blue'], ['Great!', null], ['Amazing!', 'orange'], ['Roar-some!', 'fire']];
+export const praiseFor = (step) => { const [t, tint] = PRAISE[Math.min(PRAISE.length - 1, Math.max(0, step - 2))]; return { t, tint }; };
 const FONTS = {};
 const font = (s) => FONTS[s] || (FONTS[s] = `800 ${s}px Nunito, system-ui, sans-serif`);
 
@@ -37,6 +41,7 @@ const TIER_TINT = {
 
 export class Renderer {
   constructor(canvas) {
+    loadPaintFont();
     this.canvas = canvas; this.ctx = canvas.getContext('2d'); this.scale = 1;
     this.tweens = []; this.fx = []; this.pool = new ParticlePool(); this.sprites = new SpriteFx();
     this.texts = Array.from({ length: TEXTS }, () => ({ on: false, x: 0, y: 0, s: 18, c: '#fff', t: '', age: 0, life: 0 }));
@@ -115,8 +120,9 @@ export class Renderer {
   }
   wait(ms, skippable = false) { return this.tween(ms, null, skippable); }
   doShake(kind) { const k = shakeOf(kind); if (!k) return; this.shakeAmp = Math.max(this.shakeAmp, k.px); this.shakeEnd = this.vnow + k.ms; this.shakeStart = this.vnow; this.shakeLen = k.ms; }
-  text(t, x, y, color, size, life = D.slow * 2) {
-    for (const o of this.texts) if (!o.on) { o.on = true; o.t = t; o.x = x; o.y = y; o.c = color; o.s = size; o.age = 0; o.life = dur(life); return; }
+  // p = draw with the painted font (tint = a TINTS name or null for the natural gold); falls back to the outlined label
+  text(t, x, y, color, size, life = D.slow * 2, p = null) {
+    for (const o of this.texts) if (!o.on) { o.on = true; o.t = t; o.x = x; o.y = y; o.c = color; o.s = size; o.age = 0; o.life = dur(life); o.p = p; return; }
   }
   sparks(x, y, color, n = 8) { this.pool.emit('sparkle', x, y, color, n, 2.6); }
 
@@ -159,7 +165,7 @@ export class Renderer {
 
   // ---- replaying the core's event log (section 4 recipes) ----------------------------------------
   async play(events, hooks = {}) {
-    this.active++; this.locked = true; this.sel = null;
+    this.active++; this.locked = true; this.sel = null; this.fx = [];   // fx: where goal pieces just went (they fly to the HUD)
     const pending = []; let status = 'playing';
     for (const ev of events) {
       if (ev.t === 'swap') await this.animSwap(ev, hooks);
@@ -175,7 +181,7 @@ export class Renderer {
       else if (ev.t === 'fall') await this.animFall(ev);
       else if (ev.t === 'shuffle') await this.animShuffle(ev);
       else if (ev.t === 'booster') await this.animBooster(ev, hooks);
-      else if (ev.t === 'targets') hooks.onTargets?.(ev);
+      else if (ev.t === 'targets') hooks.onTargets?.(ev, (this.fx || []).splice(0));
       else if (ev.t === 'end') {
         status = ev.status; await Promise.all(pending);
         // a won level: the HUD goal count has just rolled to 0 with its tick + burst; let that play before the celebration (M10)
@@ -202,11 +208,11 @@ export class Renderer {
     const R = RECIPES.matchClear, n = ev.cells.length;
     const items = ev.cells.map((c) => this.pieces.get(c.id));
     let sx = 0, sy = 0;
-    ev.cells.forEach((c, k) => { const p = items[k]; this.sparks(p.x, p.y, GEM_COLORS[c.c], 8); sx += p.x; sy += p.y; });
+    ev.cells.forEach((c, k) => { const p = items[k]; this.sparks(p.x, p.y, GEM_COLORS[c.c], 8); sx += p.x; sy += p.y; this.fx?.push({ x: p.x, y: p.y, c: c.c }); });
     this.sprite('sparkle', sx / n, sy / n, 1.3 + Math.min(n, 6) * 0.1, { rot: (ev.step || 0) * 0.6 });   // the match shine (painted, if in)
     cue(ev.step > 1 ? 'cascadeStep' : 'matchClear', { step: ev.step, size: n });
-    this.text('+' + ev.score, sx / n, sy / n, '#FFC24B', 18 + Math.min(ev.step, 4) * 3);
-    if (ev.step >= RECIPES.cascadeStep.comboFrom) this.text('Combo x' + ev.step, W / 2, this.boardY + 16, '#6FD3FF', 20 + Math.min(ev.step, 5) * 4, D.slow * 3);
+    this.text('+' + ev.score, sx / n, sy / n, '#FFC24B', 18 + Math.min(ev.step, 4) * 3, D.slow * 2, { tint: null });
+    if (ev.step >= RECIPES.cascadeStep.comboFrom) { const w = praiseFor(ev.step); this.text(w.t, W / 2, this.boardY + 16, '#6FD3FF', 22 + Math.min(ev.step, 5) * 4, D.slow * 3, { tint: w.tint }); }
     if (ev.step >= 3 || n >= 5) this.doShake('medium');
     hooks.onScore?.(ev.score);
     await this.tween(R.dur, (t) => {
@@ -287,7 +293,7 @@ export class Renderer {
         await this.tween(R.dur * 1.2, (t) => { b.brk = Math.max(0.001, t); });
       } else await this.tween(R.dur, (t) => { b.s = 1 - EASE[R.ease](t); b.rot = t * 0.7; });
       b.alive = false; b.s = 0;
-      hooks.onDig?.(this.blocks.filter((q) => !q.alive).length, ev.total);
+      hooks.onDig?.(this.blocks.filter((q) => !q.alive).length, ev.total, [{ x, y, dig: true }]);
     }
     hooks.onHit?.(ev);
   }
@@ -298,6 +304,7 @@ export class Renderer {
     await Promise.all(ev.hits.map(async (h) => {
       const o = this.obst[h.i]; if (!o) return;
       const x = this.cx(h.i), y = this.cy(h.i); o.hp = h.hp;
+      if (h.broke) this.fx?.push({ x, y, o: o.k });
       if (!h.broke) {
         cue('obstacleHit'); if (o.k !== 'tar') this.sprite('chips', x, y, 1.3, { rot: h.i }); this.pool.emit('dust', x, y, '#B89A6A', 4, 1.2); this.pool.emit('shard', x, y, '#5A4630', H.shards, 2.2); this.doShake(H.shake);
         await this.tween(H.dur, (t) => { o.jolt = Math.sin(t * Math.PI) * (1 - t); }); o.jolt = 0; return;
@@ -317,7 +324,7 @@ export class Renderer {
     const R = RECIPES.collectItem;
     cue('collectItem');
     const items = ev.items.map((it) => ({ it, p: this.pieces.get(it.id) })).filter((q) => q.p);
-    for (const { p } of items) { this.sparks(p.x, p.y, '#FFD86A', 12); this.text('Artefact!', p.x, p.y - this.cs * 0.4, '#FFD86A', 18); }
+    for (const { p } of items) { this.fx?.push({ x: p.x, y: p.y, art: true }); this.sparks(p.x, p.y, '#FFD86A', 12); this.text('Artefact!', p.x, p.y - this.cs * 0.4, '#FFD86A', 18); }
     await this.tween(R.dur, (t) => { const e = t < 0.4 ? 1 + (R.pop - 1) * EASE.pop(t / 0.4) : R.pop * (1 - EASE.out((t - 0.4) / 0.6)); for (const { p } of items) { p.s = e; p.a = 1 - Math.max(0, (t - 0.4) / 0.6); } });
     for (const { it, p } of items) { const gi = this.grid.indexOf(p); if (gi >= 0) this.grid[gi] = null; this.pieces.delete(it.id); }
     hooks.onCollect?.(ev);
@@ -362,7 +369,7 @@ export class Renderer {
     await this.tween(R.dur, (t) => { p.s = EASE[R.ease](t); });
     p.s = 1;
   }
-  animCombo(ev) { this.text('Combo!', W / 2, this.boardY + 16, '#FFC24B', 22, D.slow * 3); }
+  animCombo(ev) { this.text('Dino-mite!', W / 2, this.boardY + 16, '#FFC24B', 28, D.slow * 3, { tint: null }); }
 
   async animEnd(ev) {
     const P = this.panel, cx = W / 2, B = this.banner;
@@ -378,14 +385,14 @@ export class Renderer {
       await Promise.all([flash, glow]); this.flash = 0;
       cue('foundBanner');
       { const C = RECIPES.fossilComplete; this.sprite('confetti', cx, this.boardY + this.state.h * this.cs * 0.35, (this.state.w * 0.95)); this.pool.emit('confetti', cx, this.boardY, '#FFC24B', 30, 4); this.pool.emit('confetti', cx, this.boardY, '#6FD3FF', 20, 4); this.doShake(C.shake); }
-      B.on = true; B.t = this.hasDig ? 'Fossil found!' : 'Level complete!'; B.c = '#FFC24B';   // the fossil banner only shows on dig levels
+      B.on = true; B.t = this.hasDig ? 'Part found!' : 'Level complete!'; B.c = '#FFC24B'; B.tint = null;   // dig levels uncover one fossil part
       const lift = reducedMotion() ? 0 : -48;
       await this.tween(F.dur, (t) => { const e = EASE[F.ease](t); B.a = Math.min(1, t * 3); B.y = lift * (1 - e); B.s = reducedMotion() ? 1 : 0.6 + 0.4 * e; }, true);
       await this.wait(F.hold, true);
       await this.tween(F.leave, (t) => { B.a = 1 - EASE[F.leaveEase](t); }, true);
       B.on = false; this.glow = 0.4; this.celebrating = false;
     } else if (ev.status === 'lost') {
-      const R = RECIPES.loseScreen; B.on = true; B.t = 'Out of moves'; B.c = '#F2F8FF'; B.y = 0; B.s = 1;
+      const R = RECIPES.loseScreen; B.on = true; B.t = 'Out of moves'; B.c = '#F2F8FF'; B.tint = 'grey'; B.y = 0; B.s = 1;
       await this.tween(R.dur, (t) => { B.a = EASE.out(t); });
       await this.wait(D.slow); B.on = false;
     }
@@ -449,19 +456,23 @@ export class Renderer {
       if (!o.on) continue;
       const k = o.age / o.life, pop = Math.min(1, o.age / dur(D.quick)), s = reducedMotion() ? 1 : 0.5 + 0.5 * EASE.pop(pop);
       c.globalAlpha = Math.max(0, Math.min(1, (1 - k) * 2));
-      c.save(); c.translate(o.x, o.y - (reducedMotion() ? 0 : k * 26)); c.scale(s, s); this.label(c, o.t, 0, 0, o.s, o.c); c.restore();
+      c.save(); c.translate(o.x, o.y - (reducedMotion() ? 0 : k * 26)); c.scale(s, s);
+      if (!(o.p && drawPainted(c, o.t, 0, 0, o.s * 1.7, { tint: o.p.tint, maxW: W - 24, scale: this.scale || 2 }))) this.label(c, o.t, 0, 0, o.s, o.c);
+      c.restore();
     }
     c.globalAlpha = 1;
   }
   drawBanner(c) {
     const B = this.banner, y = this.boardY + (this.state.h * this.cs) / 2;
-    c.save(); c.globalAlpha = Math.max(0, B.a); c.translate(W / 2, y + B.y); c.scale(B.s, B.s); this.label(c, B.t, 0, 0, 40, B.c); c.restore(); c.globalAlpha = 1;
+    c.save(); c.globalAlpha = Math.max(0, B.a); c.translate(W / 2, y + B.y); c.scale(B.s, B.s);
+    if (!drawPainted(c, B.t, 0, 0, 64, { tint: B.tint || null, maxW: W - 28, scale: this.scale || 2 })) this.label(c, B.t, 0, 0, 40, B.c);
+    c.restore(); c.globalAlpha = 1;
   }
 
   drawPanel(c) {
     if (!this.hasDig) return;
     const fos = fossilById(fossilIdForLevel(this.state.level)), P = this.panel;   // the fossil this stretch of 50 levels is about
-    this.label(c, 'Dig up: ' + fos.name, W / 2, 76, 14, '#E8D3A0');
+    this.label(c, 'Dig every block to find: ' + fos.name, W / 2, 76, 14, '#E8D3A0');
     if (!drawSlot(c, 'hud-plaque', P.x, P.y, P.w, P.h)) drawPlaque(c, this.theme, P.x, P.y, P.w, P.h);
     c.save(); c.beginPath(); for (const p of this.blockPos) c.rect(p.x, p.y, this.bs, this.bs); c.clip();
     c.fillStyle = '#D9C79F'; c.fillRect(P.x, P.y, P.w, P.h);

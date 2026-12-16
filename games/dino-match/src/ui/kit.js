@@ -6,6 +6,7 @@ import { aiKitOn } from './kitart.js';
 import { h } from './dom.js';
 import { glyph } from './glyphs.js';
 import { urlOf } from '../render/art.js';
+import { PaintedText } from './paintfont.js';
 
 export const KIT = {   // file -> { w, h logical size, nine: [left, top, right, bottom] insets in logical px (source = 2x) }
   panel:           { w: 160, h: 160, nine: [30, 30, 30, 30] },
@@ -45,7 +46,8 @@ export function Panel({ title, id, class: cls = '', small = false, role, label, 
 export const CloseBtn = (onClick, label = 'Close') => h('button', { type: 'button', class: 'kit-close', 'aria-label': label, onClick });
 // Coin pill: the coin is part of the image; value text sits in the bar.
 export const Cur = (value, label = 'Coins', cls = '') => h('span', { class: `kit-cur dt-num ${cls}`.trim(), role: 'status', 'aria-label': `${label} ${value}` }, String(value));
-export const Ribbon = (text, id) => h('h2', { class: 'kit-ribbon', id }, h('span', { class: 'kit-ribbon__t' }, text));
+// Ribbon titles use the painted font (falls back to the styled Nunito text until / unless the letters load).
+export const Ribbon = (text, id, tint = null) => h('h2', { class: 'kit-ribbon', id }, h('span', { class: 'kit-ribbon__t' }, typeof text === 'string' ? PaintedText(text, { em: 1.05, tint }) : text));
 
 // Chunky painted button. variant: 'gold' (main action) | 'stone' (everything else).
 export function KButton({ variant = 'gold', full = false, onClick, id, label, disabled, icon, class: cls = '' } = {}, ...kids) {

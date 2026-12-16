@@ -5,10 +5,17 @@ AdMob app "Dino Match": `ca-app-pub-5244654412310526~2506824278`.
 | Ad unit | ID | Where |
 |---|---|---|
 | Rewarded - extra moves | `ca-app-pub-5244654412310526/2999272155` | every opt-in "Watch a short ad" button: +5 moves (So close), double coins (win), refill lives |
-| Interstitial - between levels | `ca-app-pub-5244654412310526/6661691707` | only after Next/Home on the result screen, from level 8, at most every 3 finished levels, 150 s apart, never within 90 s of a rewarded ad |
+| Interstitial - between levels | `ca-app-pub-5244654412310526/6661691707` | earned by play time, see Pacing below; only after a WIN, when the player taps Next/Home |
 
 Code: `src/ports/ads.js` (`createAdPort`, `wrapAdMob`, `INTERSTITIAL_RULES`), plugin `@capacitor-community/admob` 8.4.2 (Capacitor 8).
 The web build and tests use the mock. Consent (EEA/UK) uses Google's UMP form when required: set up the message in AdMob > Privacy & messaging.
+
+## Pacing (src/ports/ads.js PACING, createAdPolicy)
+Not tied to level numbers. Each finished level adds credit = minutes played / (4 min x mood); an interstitial needs credit >= 1.
+- mood from the last 6 results: 75%+ won = 1, 50%+ = 1.5, below = 2.5; two losses in a row = no interstitials (and no credit) until a win
+- never: in a player's first 20 minutes of play or first visit, in the first 3 minutes of a session, within 1 minute of returning to the app,
+  within 5 minutes of a rewarded ad, after a loss, after a level that needed the extra-moves rescue, within 3 minutes of the last one
+- caps: 4 per session, 5 per hour. State is kept in localStorage (lifetime play, sessions, last ad).
 
 ## Test vs live
 Builds show **Google test ads** unless the GitHub repository variable `ADS_LIVE` is `1` (Settings > Secrets and variables > Actions > Variables).

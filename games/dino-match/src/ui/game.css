@@ -184,9 +184,9 @@ button { font-family: inherit; }
 
 /* HUD slots line up with HUD_LAYOUT in artManifest.js so text sits on the painted plates (and on the vector plate) */
 .play__hud .stat { flex: none; }
-.play__hud .stat--level { width: 96px; } .play__hud .stat--dug { width: 90px; } .play__hud .stat--moves { width: 56px; }
+.play__hud .stat--level { width: 74px; } .play__hud .stat--dug { width: 90px; } .play__hud .stat--moves { width: 56px; }
 .has-hud-art .play-back { background: transparent; border-color: transparent; } .has-hud-art .play-back svg { opacity: 0; }
-.has-hud-art .stat .caption { font-size: 10px; line-height: 12px; color: #FBEFD0; text-shadow: 0 1px 2px rgba(20,10,0,.85); }
+.has-hud-art .stat .caption { font-size: 11px; line-height: 12px; font-weight: 800; color: #FBEFD0; text-shadow: 0 1px 2px rgba(20,10,0,.85); }
 .has-hud-art .stat .heading { color: #FFE08A; text-shadow: 0 2px 0 rgba(60,30,0,.8), 0 0 6px rgba(0,0,0,.5); }
 .has-hud-art .stat--dug .heading { color: #FFE08A; }
 .has-booster-art .booster { background: transparent; border-color: transparent; color: transparent; box-shadow: none; }
@@ -196,20 +196,29 @@ button { font-family: inherit; }
 .dt-progress--art .dt-progress__bar { position: absolute; left: 14px; top: 7px; height: 14px; max-width: calc(100% - 26px); background-size: 100% 100%; border-radius: 0; }
 
 /* target panel (HUD), pre-level screen, journey nodes (phase A) */
-.play__hud .stat--target { width: 134px; }
+.play__hud .stat--target { width: 156px; }
+/* the painted target sign has ~33 px of stone inside its frame (stage px 14..47 high, 14 px frame each side): the label sits on the
+   top rail, the goals are centred on the stone and never touch the wood (checked at 360 / 393 / 412 wide, 1-3 goals) */
+.play__hud .stat--target { justify-content: flex-start; align-self: stretch; height: auto; }
+.play__hud .stat--target .caption { position: absolute; top: 2px; left: 0; right: 0; text-align: center; line-height: 11px !important; }
+.play__hud .stat--target .target-panel { position: absolute; left: 14px; right: 14px; top: 15px; bottom: 10px; padding: 0 4px; }
 .target-panel { display: flex; align-items: center; justify-content: space-evenly; width: 100%; padding: 0 10px; box-sizing: border-box; }
 .tgt { display: inline-flex; align-items: center; gap: 2px; position: relative; }
 /* the goal's own board art in a small dark inset well */
 .tgt__well { position: relative; flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px;
   background: radial-gradient(circle at 50% 40%, rgba(46,30,16,.78), rgba(14,9,4,.92)); box-shadow: inset 0 2px 3px rgba(0,0,0,.75), inset 0 -1px 0 rgba(255,226,170,.22), 0 1px 0 rgba(255,236,190,.18); }
-.target-panel[data-n="2"] .tgt__well { width: 28px; height: 28px; }
-.target-panel[data-n="3"] .tgt__well { width: 27px; height: 27px; border-radius: 7px; }
-.tgt .tgt-val { font-size: 18px; line-height: 22px; min-width: 12px; text-align: left; }
-.target-panel[data-n="2"] .tgt .tgt-val { font-size: 16px; }
+.target-panel[data-n="2"] .tgt__well { width: 30px; height: 30px; }
+.target-panel[data-n="3"] .tgt__well { width: 26px; height: 26px; border-radius: 7px; }
+.play__hud .target-panel[data-n="3"] { padding: 0 6px 0 2px; top: 14px; bottom: 12px; }
+.target-panel[data-n="3"] .tgt-tick { width: 13px; height: 13px; top: -1px; right: -3px; }
+.target-panel[data-n="3"] .tgt-tick svg { width: 9px; height: 9px; }
+.tgt .tgt-val { font-size: 22px; line-height: 24px; min-width: 14px; text-align: left; }
+.tgt { gap: 3px; }
+.target-panel[data-n="2"] .tgt .tgt-val { font-size: 20px; }
 /* three goals: the count sits as a chip on the well's lower right corner so all three fit the plate */
 .target-panel[data-n="3"] .tgt { gap: 0; }
-.target-panel[data-n="3"] .tgt .tgt-val { position: absolute; right: -7px; bottom: -4px; z-index: 2; min-width: 15px; padding: 0 2px; font-size: 12px; line-height: 15px; text-align: center; border-radius: 8px; background: rgba(30,18,6,.92); box-shadow: 0 0 0 1px rgba(255,214,120,.5); }
-.tgt-tick { position: absolute; right: -5px; top: -5px; z-index: 3; width: 15px; height: 15px; border-radius: 50%; display: none; place-items: center; color: #fff; background: radial-gradient(circle at 40% 35%, #8CF0A8, #2E9A52); box-shadow: 0 0 0 1.5px #0F3A1E, 0 1px 2px rgba(0,0,0,.6); }
+.target-panel[data-n="3"] .tgt .tgt-val { position: absolute; right: -8px; bottom: -2px; z-index: 2; min-width: 16px; padding: 0 3px; font-size: 13px; line-height: 15px; text-align: center; border-radius: 8px; background: rgba(30,18,6,.92); box-shadow: 0 0 0 1px rgba(255,214,120,.5); }
+.tgt-tick { position: absolute; right: -4px; top: -3px; z-index: 3; width: 15px; height: 15px; border-radius: 50%; display: none; place-items: center; color: #fff; background: radial-gradient(circle at 40% 35%, #8CF0A8, #2E9A52); box-shadow: 0 0 0 1.5px #0F3A1E, 0 1px 2px rgba(0,0,0,.6); }
 .tgt-tick svg { width: 10px; height: 10px; }
 .tgt--done .tgt-tick { display: grid; }
 .tgt--done .tgt-val { color: #7CE0A0 !important; }
@@ -220,6 +229,30 @@ button { font-family: inherit; }
 .tgt--pop { animation: tgtpop var(--m-base) var(--m-ease-pop); }
 .tgt--done.tgt--pop { animation-duration: var(--m-slow); }
 @keyframes tgtpop { 40% { transform: scale(var(--m-pop)); } }
+/* almost there (3 or fewer left): the goal glows gold and wiggles now and then */
+.tgt--almost .tgt__well { box-shadow: inset 0 2px 3px rgba(0,0,0,.75), 0 0 0 2px #FFC94A, 0 0 12px 3px rgba(255,190,60,.75); }
+.tgt--almost .tgt-val { color: #FFD24A !important; }
+.tgt--almost:not(.tgt--pop) { animation: tgtalmost var(--m-celebrate) ease-in-out infinite; }
+@keyframes tgtalmost { 0%, 70%, 100% { transform: none; } 76% { transform: rotate(-8deg) scale(1.08); } 84% { transform: rotate(7deg) scale(1.08); } 92% { transform: rotate(-3deg); } }
+/* a gem / block / tile flying from the board into its goal */
+.tgt-ghost { position: fixed; left: 0; top: 0; z-index: 40; pointer-events: none; will-change: transform, opacity; filter: drop-shadow(0 0 6px rgba(255,230,150,.9)); }
+.tgt--land .tgt__well { animation: tgtland var(--m-quick) var(--m-ease-pop); }
+@keyframes tgtland { 50% { transform: scale(1.18); } }
+/* start of level: the goals, big, over the board; then they fly up into the Target plate */
+.goalflash { position: fixed; inset: 0; z-index: 41; display: grid; place-items: center; background: rgba(8,5,2,.45); cursor: pointer; animation: gfin var(--m-base) var(--m-ease-out); }
+.goalflash--out { opacity: 0; transition: opacity var(--m-slow); }
+.goalflash__card { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 22px 12px; border-radius: 20px; margin-top: -40px;
+  background: radial-gradient(ellipse at 50% 30%, rgba(74,48,22,.96), rgba(32,20,8,.97)); box-shadow: 0 0 0 2px #C9963F, 0 0 0 5px rgba(40,24,8,.9), 0 12px 30px rgba(0,0,0,.6); animation: gfpop var(--m-slow) var(--m-ease-pop); }
+.goalflash__goals { display: flex; gap: 16px; }
+.goalflash__goal { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.goalflash__well { width: 72px; height: 72px; border-radius: 16px; display: grid; place-items: center; background: radial-gradient(circle at 50% 40%, rgba(46,30,16,.8), rgba(14,9,4,.95)); box-shadow: inset 0 3px 5px rgba(0,0,0,.8), 0 0 0 2px rgba(255,214,120,.35); }
+.goalflash__n { font-size: 22px; font-weight: 900; color: #FFE08A; text-shadow: 0 2px 0 rgba(60,30,0,.8); }
+.goalflash__moves { font-size: 15px; color: #F3DFB2; font-weight: 700; }
+.goalflash__moves b { color: #FFE08A; font-size: 18px; }
+@keyframes gfin { from { opacity: 0; } }
+@keyframes gfpop { 0% { transform: scale(.6); opacity: 0; } 100% { transform: none; opacity: 1; } }
+.is-reduced .tgt--almost, .is-reduced .goalflash, .is-reduced .goalflash__card { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .tgt--almost, .goalflash, .goalflash__card { animation: none !important; } }
 .is-reduced .tgt--pop, .is-reduced .tgt__burst { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { .tgt--pop, .tgt__burst { animation: none !important; } }
 /* MOVES dial: amber pulse at 5 or less, red at 3 or less */
@@ -232,7 +265,7 @@ button { font-family: inherit; }
 @keyframes movesglow { 50% { opacity: .35; } }
 .is-reduced .stat--low .heading, .is-reduced .stat--crit .heading, .is-reduced .stat--low::after, .is-reduced .stat--crit::after { animation: none; }
 @media (prefers-reduced-motion: reduce) { .stat--low .heading, .stat--crit .heading, .stat--low::after, .stat--crit::after { animation: none; } }
-.has-hud-art .stat--target .caption { font-size: 10px; line-height: 12px; color: #FBEFD0; text-shadow: 0 1px 2px rgba(20,10,0,.85); }
+.has-hud-art .stat--target .caption { font-size: 11px; line-height: 12px; font-weight: 800; color: #FBEFD0; text-shadow: 0 1px 2px rgba(20,10,0,.85); }
 .prelevel { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 328px; }
 .prelevel p { margin: 0; }
 .prelevel__era { font-size: 13px; letter-spacing: .04em; }
@@ -324,7 +357,7 @@ html.ai-kit .prelevel .prelevel__moves b { color: #B4520E !important; }
 @media (prefers-reduced-motion: reduce) { .map__node--current, .map__pin { animation: none; } }
 .map__dock { position: absolute; z-index: 4; left: 12px; right: 12px; bottom: 10px; height: 56px; display: flex; justify-content: space-around; align-items: center; border-radius: 28px; background: rgba(8,20,34,.9); border: 1px solid rgba(160,200,230,.25); box-shadow: 0 4px 10px rgba(0,0,0,.4); }
 .map__dockbtn { min-width: 64px; min-height: 48px; border: 0; background: none; color: #E6F1FB; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border-radius: 16px; }
-.map__docklabel { font-size: 10px; line-height: 12px; opacity: .85; }
+.map__docklabel { font-size: 11.5px; line-height: 13px; opacity: .95; font-weight: 800; }
 
 /* element intros + how to play (docs/14), built on the UI kit */
 .intro { display: block; }
@@ -592,3 +625,80 @@ html.ai-kit .wcard--locked { filter: grayscale(.7) brightness(.85) drop-shadow(0
 /* booster intro card: the booster's medallion pinned on the corner of the demo board */
 .intro__bart { position: relative; }
 .intro__bart > .bmed { position: absolute; left: -16px; top: -16px; z-index: 1; }
+
+/* painted font (ui/paintfont.js): the real text stays for screen readers and tests, the canvas shows once the letters load */
+.ptext { display: inline-flex; align-items: center; justify-content: center; max-width: 100%; line-height: 1; }
+.ptext--on > .ptext__t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ptext__c { display: block; max-width: 100%; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .45)); }
+.kit-ribbon .ptext--on { text-shadow: none; }
+
+/* lives heart (ui/hearts.js): painted heart, the count in painted digits inside, timer under */
+.lheart { display: inline-flex; flex-direction: column; align-items: center; gap: 0; line-height: 1; }
+.lheart__pic { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.lheart__img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .4)); }
+.lheart__n { position: relative; font-size: calc(var(--lh) * .42); margin-top: calc(var(--lh) * -.06); color: #fff; font-weight: 900; }
+.lheart__pic--glyph { width: auto !important; height: auto !important; }
+.lheart__pic--glyph .lheart__n { font-size: 15px; color: var(--danger); margin: 0; }
+.lheart__t { margin-top: -2px; font-size: 11px; color: #FFE7C2; text-shadow: 0 1px 2px rgba(0, 0, 0, .7); min-height: 11px; }
+.lheart[data-kind="unlimited"] .lheart__t { color: #FFD66B; font-weight: 800; }
+.lheart__big { display: block; margin: 4px auto 0; filter: drop-shadow(0 4px 6px rgba(0, 0, 0, .35)); }
+.map__top .lheart { margin-right: 2px; }
+.lives__heart { display: flex; justify-content: center; }
+.lives__row { display: flex; gap: 8px; margin-top: 4px; }
+.lives__row > * { flex: 1; min-width: 0; }
+
+/* result: reward chips, compact secondary row, panel kept high so Yuvi's bubble never covers the buttons */
+.rchips { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; margin-top: 2px; }
+.rchip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px 3px 6px; border-radius: 999px; background: rgba(90, 50, 15, .14); box-shadow: inset 0 0 0 1.5px rgba(120, 70, 20, .25); font-weight: 900; font-size: 17px; }
+.rchip__img { width: 24px; height: 24px; object-fit: contain; }
+.rchip--gold { background: rgba(255, 200, 80, .28); }
+.rchip--life .rchip__v { color: #B23A2B; }
+.result__unl { font-weight: 800; color: #8A5A10; text-align: center; }
+.result__goals--big { transform: scale(1.15); transform-origin: center; margin: 6px 0; }
+.dt-result__row { display: flex; gap: 8px; }
+.dt-result__row > * { flex: 1; min-width: 0; }
+.scrim:has(> .dt-result), .scrim:has(.dt-result) { place-items: start center; padding-top: 52px; }
+.offer__lead { text-align: center; margin: 0; }
+.offer__left { display: flex; justify-content: center; gap: 10px; list-style: none; padding: 0; margin: 4px 0; }
+.offer__goal { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.offer__keep { text-align: center; font-weight: 800; margin: 2px 0 6px; }
+.pstars__s--slot { filter: none; opacity: 1; }
+.pfossil { display: flex; align-items: center; gap: 10px; margin: 4px 6px 6px; padding: 6px 8px; border-radius: 12px; background: rgba(90, 50, 15, .12); box-shadow: inset 0 0 0 1.5px rgba(120, 70, 20, .22); }
+.pfossil__img { width: 64px; height: 48px; object-fit: contain; flex: none; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .3)); }
+.pfossil__t { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.pfossil__t .heading { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pfossil__bar { display: block; height: 7px; border-radius: 4px; background: rgba(60, 30, 10, .25); overflow: hidden; }
+.pfossil__bar > i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(#FFD66B, #E79B2E); }
+.dt-btn[hidden] { display: none !important; }
+.dt-result__row .dt-btn, .lives__row .dt-btn { white-space: nowrap; font-size: 15px; padding-left: 6px; padding-right: 6px; }
+/* when Yuvi stands at the bottom, lift and tighten the result / out-of-lives panels so his bubble never covers a button */
+body:has(.yuvi:not([hidden])) .scrim .dt-result, body:has(.yuvi:not([hidden])) .lives__panel { zoom: .84; }
+.screen.lives:has(.lives__panel) { align-content: start; justify-content: center; padding-top: 34px; }
+.dig__wait .lheart { vertical-align: middle; display: inline-flex; margin-right: 4px; }
+.isle__tile { position: absolute; left: 0; width: 100%; pointer-events: none; }
+.isle__world > .inode, .isle__world > .isle__mile, .isle__world > .isle__marker { z-index: 1; }
+.isle__scroll { will-change: scroll-position; overscroll-behavior: contain; }
+
+/* world map: everything scrolls natively (screens/home.js) */
+.map__tile { position: absolute; left: 0; width: 100%; pointer-events: none; }
+.map__tile--back { z-index: 0; }
+.map__islepic { position: absolute; z-index: 1; pointer-events: none; animation-name: isleBob; animation-timing-function: ease-in-out; animation-iteration-count: infinite; will-change: transform; }
+.map__tile--front { z-index: 2; }
+.map__isle { z-index: 3; }
+.map__isle--bob { animation-name: isleBob; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.map__isleimg { display: block; width: 100%; height: 100%; object-fit: fill; }
+.map__isleimg--locked { filter: grayscale(.85) brightness(.78) contrast(.92); }
+@keyframes isleBob { 0%, 100% { transform: translateY(calc(var(--bob, 2px) * -1)); } 50% { transform: translateY(var(--bob, 2px)); } }
+@media (prefers-reduced-motion: reduce) { .map__islepic, .map__isle--bob { animation: none; } }
+.is-reduced .map__islepic, .is-reduced .map__isle--bob { animation: none; }
+.map__scroll { will-change: scroll-position; }
+.map__islepic { pointer-events: auto; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.map__islepic:active .map__isleimg:not(.map__isleimg--locked) { filter: brightness(1.08); }
+.wcard--nudge { animation: wcardNudge var(--m-base) ease-in-out; }
+.wcard--nudge .wcard__lock { color: #FFD66B; font-weight: 900; }
+@keyframes wcardNudge { 0%, 100% { transform: translate(-50%, -50%); } 20% { transform: translate(calc(-50% - 7px), -50%); } 40% { transform: translate(calc(-50% + 6px), -50%); } 60% { transform: translate(calc(-50% - 4px), -50%); } 80% { transform: translate(calc(-50% + 2px), -50%); } }
+
+/* UI audit (docs/23): the "Dig site" label was clipped on the win / lose / out-of-lives rows; the island card stats ran past its wooden label */
+#dig.dt-btn, #home.dt-btn { white-space: nowrap; min-width: 112px; padding-inline: 12px; }
+.wcard { min-width: 196px; }
+.wcard__stats { gap: 3px; font-size: 12px; }

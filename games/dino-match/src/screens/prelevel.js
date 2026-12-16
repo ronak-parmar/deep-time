@@ -11,12 +11,14 @@ import { tierOf, TIERS } from '../core/difficulty.js';
 import { BoosterMedal } from '../ui/boosters.js';
 import { BOOSTERS } from '../data/boosters.js';
 import { aiUrl } from '../ui/kitart.js';
+import { thumbUrl } from '../render/fossilThumbs.js';
 
 // Pre-level screen: level ribbon, difficulty ribbon (hard / super hard + the bigger reward), the stars to beat, the goals as big
 // painted icons ("Collect 20"), the move budget, one tip, the pre-level booster picks and one primary action: a gold Play.
 // pre = { ids: pre-level booster ids taught by now, counts: { id: n }, onShop() } (optional). onPlay(chosenIds) gets the ones picked.
 // best = the player's best stars on this level (0 = not won yet).
-export function mountPrelevel(root, { level, state, onPlay, onBack, pre, best = 0 }) {
+// fossil = { id, name, parts, total, done } (optional): the fossil these levels dig towards, shown as its slab with the parts dug.
+export function mountPrelevel(root, { level, state, onPlay, onBack, pre, best = 0, fossil = null }) {
   const chosen = new Set(), counts = { ...(pre?.counts || {}) }, toggles = new Map();
   const drawToggle = (id) => { const b = BOOSTERS[id], n = counts[id] || 0, on = chosen.has(id), t = toggles.get(id); t.classList.toggle('prebst--on', on); t.classList.toggle('prebst--empty', n <= 0 && !on); t.replaceChildren(BoosterMedal(id, { size: 38, count: n }), h('span', { class: 'prebst__t' }, h('span', { class: 'heading' }, b.name), h('span', { class: 'caption' }, on ? 'Picked' : n > 0 ? 'Tap to pick' : 'Get more'))); t.setAttribute('aria-pressed', String(on)); t.setAttribute('aria-label', `${b.name}: ${on ? 'picked, tap to undo' : n > 0 ? b.hit : 'none left, tap for the shop'}`); };
   const pick = (id) => { if ((counts[id] || 0) <= 0 && !chosen.has(id)) { pre.onShop?.(id); return; } if (chosen.has(id)) chosen.delete(id); else chosen.add(id); drawToggle(id); };
@@ -38,7 +40,13 @@ export function mountPrelevel(root, { level, state, onPlay, onBack, pre, best = 
       h('span', { class: 'pgoal__n dt-num' }, `${GOAL_VERB[t.type] || ''} ${t.n}`),
       h('span', { class: 'pgoal__what' }, noun));
   };
-  const star = (on) => (aiUrl('star') ? h('img', { class: 'pstars__s' + (on ? '' : ' pstars__s--off'), src: aiUrl('star'), alt: '', draggable: 'false' }) : h('i', { class: 'pstars__s pstars__s--v' + (on ? '' : ' pstars__s--off') }));
+  // earned = the gold star, not yet = the empty carved slot (painted when the kit has it)
+  const star = (on) => { const u = on ? aiUrl('star') : (aiUrl('star-slot') || aiUrl('star')); return u ? h('img', { class: 'pstars__s' + (on || !aiUrl('star-slot') ? (on ? '' : ' pstars__s--off') : ' pstars__s--slot'), src: u, alt: '', draggable: 'false' }) : h('i', { class: 'pstars__s pstars__s--v' + (on ? '' : ' pstars__s--off') }); };
+  const fossilCard = fossil && thumbUrl(fossil.id) ? h('div', { class: 'pfossil', 'aria-label': fossil.done ? `${fossil.name}: complete` : `Digging for ${fossil.name}: ${fossil.parts} of ${fossil.total} parts` },
+    h('img', { class: 'pfossil__img', src: thumbUrl(fossil.id), alt: '', draggable: 'false' }),
+    h('span', { class: 'pfossil__t' }, h('span', { class: 'caption' }, fossil.done ? 'Found' : 'Digging for'), h('span', { class: 'heading' }, fossil.name),
+      h('span', { class: 'pfossil__bar' }, h('i', { style: `width:${Math.round(100 * Math.min(fossil.total, fossil.parts) / fossil.total)}%` })),
+      h('span', { class: 'caption dt-num' }, `${Math.min(fossil.total, fossil.parts)}/${fossil.total} parts`))) : null;
   const stars = h('div', { class: 'pstars', 'aria-label': best > 0 ? `Your best: ${best} of 3 stars` : 'Win to earn up to 3 stars' },
     h('span', { class: 'caption' }, best > 0 ? (best >= 3 ? 'Best: all 3 stars' : 'Your best, beat it') : 'Earn up to 3 stars'), h('span', { class: 'pstars__row' }, star(best >= 1), star(best >= 2), star(best >= 3)));
   const tierRibbon = tier !== 'normal' ? h('div', { class: `ptier ptier--${tier}`, role: 'note' },
@@ -50,6 +58,7 @@ export function mountPrelevel(root, { level, state, onPlay, onBack, pre, best = 
     Ribbon(`Level ${level.level}`, 'pre-title'),
     h('p', { class: 'caption dim prelevel__era' }, era.name),
     tierRibbon,
+    fossilCard,
     stars,
     h('ul', { class: `pgoals pgoals--${prog.length}`, 'aria-label': 'Goals' }, ...prog.map(goal)),
     colours.length ? h('div', { class: 'prelevel__colours', 'aria-label': 'Colours that dig the blocks' }, h('span', { class: 'caption dim' }, 'Dig with'), ...colours.map((c) => h('span', { class: 'pcol' }, objectiveIcon({ kind: 'gem', key: c }, 22)))) : null,

@@ -11,10 +11,10 @@ import { BOOSTERS, unlockedBoosters } from './data/boosters.js';
 import { mountShop } from './screens/shop.js';
 import { mountCredits } from './screens/credits.js';
 import { generateLevel } from './core/level.js';
-import { eraOf, ERAS } from './core/eras.js';
+import { eraOf, ERAS, fossilIdForLevel } from './core/eras.js';
 import { settleLevel, doubleCoins, spendCoins } from './core/profile.js';
-import { syncLives, canStartLevel, refillLives } from './core/lives.js';
-import { digPart, FOSSILS } from './core/fossils.js';
+import { syncLives, canStartLevel, refillLives, grantUnlimited, hasUnlimited } from './core/lives.js';
+import { digPart, FOSSILS, fossilById } from './core/fossils.js';
 import { starsFor, nearMissOffer } from './core/rules.js';
 import { CONFIG } from './core/config.js';
 import { mountBoot } from './screens/boot.js';
@@ -49,6 +49,7 @@ import { createLocalSaveStore, createCloudSaveStore, CLOUD_TOASTS } from './port
 import { createPlayGamesPort } from './ports/playgames.js';
 import { showToast } from './ui/playgames.js';
 import { createAdPort, AD_EVENTS } from './ports/ads.js';
+import { installBackButton } from './ui/backnav.js';
 import * as yuvi from './ui/helper.js';
 import { h } from './ui/dom.js';
 import { mountWelcome } from './screens/welcome.js';
@@ -89,6 +90,7 @@ const setTall = (b) => { if (tall !== b) { tall = b; fit(); } };
 addEventListener('resize', fit);
 fit();
 document.body.classList.toggle('is-reduced', reducedMotion());
+installBackButton();   // Android back: closes popups, goes back a screen, minimises on the world map (never quits mid-game)
 
 let profile, screen = null, game = null;
 // Old screen fades out (and stops taking input) while the new one slides in; it is removed after the leave time.
@@ -175,7 +177,8 @@ async function showDig(back) {
     profile, now, level: profile.level, onBack: back,
     onPlay: () => startLevel(profile.level),
     onMuseum: () => showMuseum(() => showDig(back)),
-    dig: () => { const r = digPart(profile); if (r.ok) { persist(markCoach(r.profile, 'dig')); activeCoach()?.done(); } return r; },
+    // a completed fossil also gives half an hour of unlimited lives
+    dig: () => { const r = digPart(profile); if (r.ok) { if (r.completed) { r.profile = grantUnlimited(r.profile, now(), CONFIG.lives.unlimited.fossil); r.unlimitedMinutes = CONFIG.lives.unlimited.fossil; } persist(markCoach(r.profile, 'dig')); activeCoach()?.done(); } return r; },
     yuvi: { enter: (dock) => yuvi.digEnter(dock), strike: () => yuvi.digStart(), part: () => (coachNeeded(profile, 'museum') ? coachMuseum() : yuvi.digPart()), fossil: (f) => yuvi.digFossil(f.name) },
     onComplete: (fossil) => {
       ads.report(AD_EVENTS.fossilComplete, { fossil: fossil.id });
@@ -220,7 +223,13 @@ async function showOutOfLives(levelNo) {
       await persist(refillLives(p));
       startLevel(levelNo);
     },
-    onRefillAd: async () => { ads.report(AD_EVENTS.rewardedCompleted, { kind: 'refill_lives' }); await persist(refillLives(profile)); startLevel(levelNo); }
+    onRefillAd: async () => { ads.report(AD_EVENTS.rewardedCompleted, { kind: 'refill_lives' }); await persist(refillLives(profile)); startLevel(levelNo); },
+    onUnlimitedCoins: async () => {
+      const U = CONFIG.lives.unlimited, p = spendCoins(profile, U.shopCoins);
+      if (!p) return;
+      await persist(grantUnlimited(p, now(), U.shopMinutes));
+      startLevel(levelNo);
+    }
   });
   swapScreen(view);
   yuvi.lose('noLives');
@@ -248,7 +257,9 @@ async function startLevel(n, opts = {}) {
     game = { level, state, view, tut: null };
     if (!opts.test && n === 1 && !(1 in profile.stars) && coachNeeded(profile, 'swap')) {   // level 1 (M8): goal, then one guided swap
       coachLevel1(game);
-    } else if (!opts.test) {                          // new element on this level (data/intros.js): a card per element, once
+    } else if (!opts.test) {
+      await view.goal();                              // the goals, big, then they fly into the Target plate (tap skips)
+      if (game?.view !== view) return;                // left during the card                          // new element on this level (data/intros.js): a card per element, once
       const list = introsFor(profile, level).filter((e) => !isPreIntro(e));
       if (list.length) game.tut = mountIntro({ entries: list, renderer, state, yuvi: yuviIntro(), onDone: () => introDone(list), onSkip: () => persist(skipTutorial(profile)) });
     }
@@ -261,7 +272,9 @@ async function startLevel(n, opts = {}) {
   if (opts.skipPre || opts.test) return begin();
   const preIds = unlockedBoosters(n, 'pre');
   const pre = { ids: preIds, counts: { ...profile.boosters }, onShop: (id) => openShop({ focus: id, level: n, onClose: () => { pv.setCounts(profile.boosters); } }) };
-  const pv = mountPrelevel(ui, { level, state, onPlay: begin, onBack: showHome, pre: preIds.length ? pre : null, best: bestStars(profile, n) });
+  const fos = fossilById(fossilIdForLevel(n));
+  const fossil = fos ? { id: fos.id, name: fos.name, parts: (profile.fossilProgress || {})[fos.id] || 0, total: CONFIG.fossils.parts, done: (profile.completedFossils || []).includes(fos.id) } : null;
+  const pv = mountPrelevel(ui, { level, state, fossil, onPlay: begin, onBack: showHome, pre: preIds.length ? pre : null, best: bestStars(profile, n) });
   swapScreen(pv);
   const preIntros = introsFor(profile, level).filter(isPreIntro);   // a pre-level booster met for the first time: explained here, gifted, and already picked
   if (preIntros.length) mountIntro({ entries: preIntros, renderer, state, yuvi: yuviIntro(), onDone: async () => { let p = markIntroSeen(profile, ...preIntros.map((e) => e.id)); for (const e of preIntros) p = giftBooster(p, e.booster); await persist(p); pv.setCounts(p.boosters); for (const e of preIntros) pv.select(e.booster); }, onSkip: () => persist(skipTutorial(profile)) });
@@ -272,6 +285,8 @@ const yuviIntro = () => (yuvi.helperOn() ? { greet: !profile.yuvi.met, onGreet: 
 
 // ---- in-context coaching (M8, core/coach.js + screens/coach.js) -------------------------------------------------------------
 // screen rect of the board / of some cells, and the centre of a cell (for the hand pointer)
+// stage px (360 x 640 canvas) to screen px, for pieces that fly from the board into the HUD goals
+const onScreen = (pts) => { if (!pts || !pts.length) return null; const r = renderer.canvas.getBoundingClientRect(), kx = r.width / 360, ky = r.height / 640; return pts.map((p) => ({ ...p, x: r.left + p.x * kx, y: r.top + p.y * ky })); };
 const boardRect = () => { const r = renderer.canvas.getBoundingClientRect(), k = r.width / 360, st = renderer.state, pad = 6; return { x: r.left + renderer.boardX * k - pad, y: r.top + renderer.boardY * (r.height / 640) - pad, w: st.w * renderer.cs * k + 2 * pad, h: st.h * renderer.cs * k + 2 * pad }; };
 const cellXY = (i) => { const r = renderer.canvas.getBoundingClientRect(), k = r.width / 360; return [r.left + renderer.cx(i) * k, r.top + renderer.cy(i) * (r.height / 640)]; };
 function cellsRect(ids) {
@@ -396,7 +411,7 @@ async function runBooster(i) {
   const wasForced = g.force === id;
   renderer.setTargeting(null); g.pending = null; g.force = null; g.view.boosters?.setActive(null); g.view.boosters?.setForce(null); g.view.prompt(null);
   g.view.boosters?.update(profile.boosters);
-  await renderer.play(r.events, { onMove: () => g.view.update({ moves: g.state.moves }), onDig: (dug, total) => g.view.update({ dug, total }), onTargets: (ev) => g.view.update({ got: ev.got }) });
+  await renderer.play(r.events, { onMove: () => g.view.update({ moves: g.state.moves }), onDig: (dug, total, fx) => g.view.update({ dug, total, from: onScreen(fx) }), onTargets: (ev, fx) => g.view.update({ got: ev.got, from: onScreen(fx) }) });
   if (game !== g) return;
   g.view.update({ moves: g.state.moves, state: g.state });
   void wasForced;
@@ -430,7 +445,7 @@ async function onSwap(a, b) {
   if (coached) { g.guard = null; g.coach?.done(); g.coach = null; }
   await renderer.play(r.events, {
     onMove: () => g.view.update({ moves: g.state.moves }),
-    onDig: (dug, total) => g.view.update({ dug, total }), onTargets: (ev) => g.view.update({ got: ev.got })
+    onDig: (dug, total, fx) => g.view.update({ dug, total, from: onScreen(fx) }), onTargets: (ev, fx) => g.view.update({ got: ev.got, from: onScreen(fx) })
   });
   if (game !== g) return; // left the level while animating
   g.view.update({ moves: g.state.moves, state: g.state });
@@ -494,7 +509,7 @@ async function settle(g, won) {
   let current = p;
   swapScreen(mountResult(ui, {
     won, level: g.level, state: g.state, stars, rewards, lives: p.lives, ads,
-    // an interstitial may show only here, between levels (ports/ads.js INTERSTITIAL_RULES decide when)
+    // an interstitial may show only here, between levels, and only when ports/ads.js PACING says it was earned
     onNext: between(() => startLevel(n + 1)),
     onRetry: () => startLevel(n, { skipPre: true }),
     onHome: between(backToMap),

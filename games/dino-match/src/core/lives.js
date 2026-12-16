@@ -19,10 +19,16 @@ export function syncLives(profile, now) {
   return { ...profile, lives, lastLifeTimestamp: lives >= max ? null : profile.lastLifeTimestamp + gained * interval() };
 }
 
-// A lost level costs one life (never below 0). Starts the regeneration clock if it was not running.
+// Unlimited lives: profile.unlimitedUntil (ms). While it runs a lost level costs nothing.
+export const unlimitedLeft = (profile, now) => Math.max(0, (profile.unlimitedUntil || 0) - now);
+export const hasUnlimited = (profile, now) => unlimitedLeft(profile, now) > 0;
+// Add minutes of unlimited lives (stacks on top of any time still running).
+export const grantUnlimited = (profile, now, minutes) => ({ ...profile, unlimitedUntil: Math.max(now, profile.unlimitedUntil || 0) + minutes * 60 * 1000 });
+
+// A lost level costs one life (never below 0), nothing while unlimited lives run. Starts the regeneration clock if it was not running.
 export function loseLife(profile, now) {
   const p = syncLives(profile, now);
-  if (p.lives <= 0) return p;
+  if (p.lives <= 0 || hasUnlimited(p, now)) return p;
   return { ...p, lives: p.lives - 1, lastLifeTimestamp: p.lastLifeTimestamp ?? now };
 }
 
@@ -33,7 +39,7 @@ export function nextLifeIn(profile, now) {
   return Math.max(0, p.lastLifeTimestamp + interval() - now);
 }
 
-export const canStartLevel = (profile, now) => syncLives(profile, now).lives > 0;
+export const canStartLevel = (profile, now) => hasUnlimited(profile, now) || syncLives(profile, now).lives > 0;
 
 // Full refill (after paying coins or watching a rewarded ad; the caller does the paying).
 export const refillLives = (profile) => ({ ...profile, lives: CONFIG.lives.max, lastLifeTimestamp: null });

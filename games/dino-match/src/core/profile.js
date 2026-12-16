@@ -1,6 +1,7 @@
 import { tierInfo } from './difficulty.js';
 import { CONFIG } from './config.js';
-import { syncLives, loseLife } from './lives.js';
+import { syncLives, loseLife, hasUnlimited, grantUnlimited } from './lives.js';
+import { eraOf, levelInEra } from './eras.js';
 import { freshTutorial, normaliseTutorial } from './tutorial.js';
 import { migrateFossilId, fossilById } from './fossils.js';
 import { ERAS } from './eras.js';
@@ -22,6 +23,7 @@ export function newProfile() {
     pickaxes: 0,
     lives: CONFIG.lives.max,
     lastLifeTimestamp: null,
+    unlimitedUntil: 0,           // ms; unlimited lives run until then
     fossilProgress: {},          // fossil id -> parts unearthed (0-10)
     completedFossils: [],        // fossil ids
     stars: {},                   // level -> best stars; a level present here has been won
@@ -57,6 +59,7 @@ export function migrateProfile(raw) {
   p.pickaxes = Math.max(0, Math.floor(num(p.pickaxes, 0)));
   p.lives = clamp(Math.floor(num(p.lives, CONFIG.lives.max)), 0, CONFIG.lives.max);
   p.lastLifeTimestamp = Number.isFinite(p.lastLifeTimestamp) ? p.lastLifeTimestamp : null;
+  p.unlimitedUntil = Number.isFinite(p.unlimitedUntil) && p.unlimitedUntil > 0 ? p.unlimitedUntil : 0;
   // fossil ids: old saves used "<era>-1"; unknown ids are dropped, parts are clamped to 0..parts
   p.fossilProgress = {};
   for (const [k, v] of Object.entries(raw.fossilProgress && typeof raw.fossilProgress === 'object' ? raw.fossilProgress : {})) {
@@ -95,7 +98,8 @@ export function winRewards(profile, levelNo, stars) {
 // A loss costs one life (regeneration is computed from `now`).
 export function settleLevel(profile, levelNo, result, now) {
   if (!result.won) {
-    return { profile: { ...loseLife(profile, now), winStreak: 0 }, rewards: { firstWin: false, pickaxes: 0, coins: 0, lifeLost: true } };
+    const free = hasUnlimited(profile, now);
+    return { profile: { ...loseLife(profile, now), winStreak: 0 }, rewards: { firstWin: false, pickaxes: 0, coins: 0, lifeLost: !free } };
   }
   const rewards = { ...winRewards(profile, levelNo, result.stars), lifeLost: false };
   const p = syncLives({
@@ -106,6 +110,8 @@ export function settleLevel(profile, levelNo, result, now) {
     pickaxes: profile.pickaxes + rewards.pickaxes,
     winStreak: profile.winStreak + 1
   }, now);
+  // first time the last level of an island is beaten: an hour of unlimited lives
+  if (levelInEra(levelNo) === eraOf(levelNo).levels && profile.level <= levelNo) { rewards.unlimitedMinutes = CONFIG.lives.unlimited.island; return { profile: grantUnlimited(p, now, rewards.unlimitedMinutes), rewards }; }
   return { profile: p, rewards };
 }
 
@@ -144,6 +150,7 @@ export function mergeProfiles(a, b) {
     pickaxes: pick('pickaxes'),
     boosters,
     lives: pick('lives', CONFIG.lives.max),
+    unlimitedUntil: Math.max(num(a.unlimitedUntil, 0), num(b.unlimitedUntil, 0)),
     tutorial: { ...tn, seen: union(ta.seen, tb.seen).sort((x, y) => x - y), intros: union(ta.intros, tb.intros), off: !!tn.off },
     coach: { ...cn, done: union(ca.done, cb.done), off: !!cn.off },
     yuvi: { ...(newer.yuvi || {}), welcomeSeen: !!(ya.welcomeSeen || yb.welcomeSeen), met: !!(ya.met || yb.met), islands: Math.max(num(ya.islands, 1), num(yb.islands, 1)) },
